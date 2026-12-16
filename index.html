@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpaceX Launches Dashboard</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🚀 SpaceX Launches Telemetry Dashboard</h1>
+      <p class="subtitle">Live mission data retrieved from SpaceX Public API v4</p>
+    </header>
+
+    <!-- Filtering Controls -->
+    <div class="controls">
+      <input type="text" id="searchInput" placeholder="Search by mission name or flight #..." />
+      <select id="statusFilter">
+        <option value="All">All Mission Statuses</option>
+        <option value="Success">Successful Launches</option>
+        <option value="Failure">Failed Launches</option>
+        <option value="Upcoming">Upcoming / Unconfirmed</option>
+      </select>
+      <select id="sortFilter">
+        <option value="date-desc">Date: Newest First</option>
+        <option value="date-asc">Date: Oldest First</option>
+        <option value="name-asc">Mission Name: A to Z</option>
+      </select>
+    </div>
+
+    <!-- Summary KPIs -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <h3>Filtered Missions</h3>
+        <p id="totalMissions">0</p>
+      </div>
+      <div class="stat-card">
+        <h3>Successful Launches</h3>
+        <p id="successCount">0</p>
+      </div>
+      <div class="stat-card">
+        <h3>Success Rate</h3>
+        <p id="successRate">0%</p>
+      </div>
+    </div>
+
+    <!-- Visual Presentation (Chart) -->
+    <div class="chart-box">
+      <canvas id="launchesChart"></canvas>
+    </div>
+
+    <!-- Data Grid -->
+    <div id="statusMessage" class="loading">Connecting to SpaceX telemetry...</div>
+    <div class="cards-grid" id="cardsContainer"></div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
