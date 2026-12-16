@@ -3,203 +3,182 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SPACEX // MISSION TELEMETRY HUD</title>
+  <title>SpaceX Analytics Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
-  <div class="hud-shell">
-    <!-- TOP TACTICAL HEADER -->
-    <header class="hud-topbar">
-      <div class="brand">
-        <div class="brand-icon">
-          <span></span><span></span><span></span><span></span>
-        </div>
-        <span class="brand-name">SPACEX // HUD</span>
+  <div class="app-container">
+    <!-- TOP HEADER & CONTROLS -->
+    <header class="topbar">
+      <div class="title-group">
+        <h1>SpaceX Launch Analytics</h1>
+        <p>Live orbital telemetry & mission performance overview</p>
       </div>
 
-      <nav class="hud-tabs" id="statusTabs">
-        <button class="tab-btn active" data-status="All">ALL MISSIONS</button>
-        <button class="tab-btn" data-status="Success">NOMINAL</button>
-        <button class="tab-btn" data-status="Failure">ANOMALY</button>
-        <button class="tab-btn" data-status="Upcoming">SCHEDULED</button>
-      </nav>
-
-      <div class="hud-status-pills">
-        <div class="status-pill">
-          <span class="pill-label">MISSION CLOCK</span>
-          <span class="pill-val" id="liveClock">00:00:00 UTC</span>
+      <div class="header-actions">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input
+            type="text"
+            id="searchInput"
+            placeholder="Search mission or flight #..."
+            autocomplete="off"
+          />
         </div>
-        <div class="status-pill">
-          <span class="pill-label">DOWNLINK</span>
-          <span class="pill-val emerald" id="downlinkStatus">2.4 GBPS ●</span>
+
+        <!-- Export Dropdown (Matches Excel / PDF menu in reference) -->
+        <div class="export-wrapper">
+          <button class="btn-export" id="exportBtn" aria-expanded="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Export</span>
+          </button>
+          <div class="export-menu" id="exportMenu">
+            <button type="button" id="exportCsv">
+              <span class="file-badge csv">CSV</span> Export Spreadsheet
+            </button>
+            <button type="button" id="exportJson">
+              <span class="file-badge json">JSON</span> Export Raw Data
+            </button>
+          </div>
         </div>
       </div>
     </header>
 
-    <!-- MAIN BENTO GRID -->
-    <main class="hud-grid">
-      <!-- LEFT COLUMN: FLEET LIST & LIVE TELEMETRY -->
-      <aside class="hud-col-left">
-        <!-- Mission / Fleet List Panel -->
-        <section class="hud-panel fleet-panel">
-          <div class="panel-head">
-            <h2>MISSION MANIFEST</h2>
-            <span class="live-tag" id="manifestCount">0 LOGS</span>
-          </div>
-          <div class="search-wrap">
-            <input
-              type="text"
-              id="searchInput"
-              placeholder="Filter flight # or payload..."
-              autocomplete="off"
-            />
-          </div>
-          <div class="manifest-list" id="manifestList">
-            <div class="hud-loader">ACQUIRING TELEMETRY...</div>
-          </div>
-        </section>
+    <!-- STATUS FILTER PILLS (Mobile horizontally scrollable) -->
+    <div class="filter-bar">
+      <div class="filter-pills" id="statusFilterGroup">
+        <button class="pill active" data-status="All">All Launches</button>
+        <button class="pill" data-status="Success">Successful</button>
+        <button class="pill" data-status="Failure">Failed</button>
+        <button class="pill" data-status="Upcoming">Upcoming</button>
+      </div>
 
-        <!-- Live Telemetry KPIs -->
-        <section class="hud-panel telemetry-panel">
-          <div class="panel-head">
-            <h2>LIVE TELEMETRY</h2>
-            <span class="live-dot">Live ●</span>
-          </div>
-          <div class="telemetry-rows">
-            <div class="telem-row">
-              <span class="telem-name">TOTAL MISSIONS</span>
-              <span class="telem-val" id="totalMissions">0</span>
-              <div class="mini-bars orange"><span></span><span></span><span></span><span></span><span></span></div>
+      <select id="sortSelect" class="sort-select" aria-label="Sort launches">
+        <option value="date-desc">Newest First</option>
+        <option value="date-asc">Oldest First</option>
+        <option value="name-asc">Mission Name (A–Z)</option>
+      </select>
+    </div>
+
+    <!-- MAIN ASYMMETRIC DASHBOARD GRID -->
+    <main class="dashboard-grid">
+      <!-- LEFT COLUMN: KPI CARDS + LINE CHART -->
+      <div class="left-column">
+        <!-- KPI ROW -->
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Total Launches</span>
+              <div class="kpi-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path>
+                  <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path>
+                </svg>
+              </div>
             </div>
-            <div class="telem-row">
-              <span class="telem-name">NOMINAL LANDINGS</span>
-              <span class="telem-val emerald" id="successCount">0</span>
-              <div class="mini-bars emerald"><span></span><span></span><span></span><span></span><span></span></div>
-            </div>
-            <div class="telem-row">
-              <span class="telem-name">SUCCESS RATIO</span>
-              <span class="telem-val" id="successRate">0.0%</span>
-              <div class="mini-bars orange"><span></span><span></span><span></span><span></span><span></span></div>
-            </div>
-            <div class="telem-row">
-              <span class="telem-name">API LATENCY</span>
-              <span class="telem-val" id="apiLatency">-- ms</span>
-              <div class="mini-bars emerald"><span></span><span></span><span></span><span></span><span></span></div>
+            <div class="kpi-value" id="totalMissions">0</div>
+            <div class="kpi-trend positive">
+              <span>↗ Live telemetry</span>
+              <span class="trend-sub">filtered records</span>
             </div>
           </div>
-        </section>
-      </aside>
 
-      <!-- CENTER STAGE: ACTIVE MISSION VIEWPORT & WAYPOINTS -->
-      <section class="hud-center">
-        <div class="viewport-stage">
-          <div class="radar-ring outer"></div>
-          <div class="radar-ring inner"></div>
-          <div class="crosshair-h"></div>
-          <div class="crosshair-v"></div>
-
-          <!-- Selected Mission Focus Card -->
-          <div class="target-reticle" id="activeMissionDisplay">
-            <div class="reticle-corner tl"></div>
-            <div class="reticle-corner tr"></div>
-            <div class="reticle-corner bl"></div>
-            <div class="reticle-corner br"></div>
-
-            <img
-              id="activePatch"
-              src="https://images2.imgbox.com/3c/0e/T8iJcSN3_o.png"
-              alt="Mission Patch"
-              class="active-patch"
-            />
-            <div class="target-badge" id="activeFlightTag">FLIGHT #000</div>
-            <h1 id="activeTitle">INITIALIZING STREAM...</h1>
-            <p id="activeBrief">Select any mission from the manifest to inspect orbital telemetry.</p>
-          </div>
-
-          <!-- Waypoint Timeline Selector (Matches WP1 / WP2 / WP3 / WP4 glow nodes) -->
-          <div class="waypoint-bar" id="waypointBar">
-            <button class="wp-node active" data-sort="date-desc">
-              <span class="wp-pill">NEWEST</span>
-              <span class="wp-glow"></span>
-            </button>
-            <button class="wp-node" data-sort="date-asc">
-              <span class="wp-pill">OLDEST</span>
-              <span class="wp-glow"></span>
-            </button>
-            <button class="wp-node" data-sort="name-asc">
-              <span class="wp-pill">A → Z</span>
-              <span class="wp-glow"></span>
-            </button>
-            <button class="wp-node" data-sort="flight-desc">
-              <span class="wp-pill">FLIGHT #</span>
-              <span class="wp-glow"></span>
-            </button>
+          <div class="card kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Success Rate</span>
+              <div class="kpi-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                  <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                </svg>
+              </div>
+            </div>
+            <div class="kpi-value" id="successRate">0%</div>
+            <div class="kpi-trend positive">
+              <span id="successCountText">↗ 0 nominal</span>
+              <span class="trend-sub">completed flights</span>
+            </div>
           </div>
         </div>
-      </section>
 
-      <!-- RIGHT COLUMN: NAVIGATION CHART & MISSION PAYLOAD -->
-      <aside class="hud-col-right">
-        <!-- Orbital Frequency Chart (Matches Navigation Panel) -->
-        <section class="hud-panel nav-panel">
-          <div class="panel-head">
-            <h2>LAUNCH CADENCE</h2>
-            <span class="live-tag">ANNUAL</span>
+        <!-- LINE CHART CARD (Matches segmented 1D/1W/1M/6M/1Y control) -->
+        <section class="card chart-card">
+          <div class="chart-header">
+            <div>
+              <h2>Launch Frequency</h2>
+              <p class="card-sub">Orbital missions per year</p>
+            </div>
+            <div class="segmented-control" id="rangeFilter">
+              <button class="seg-btn" data-years="3">3Y</button>
+              <button class="seg-btn" data-years="5">5Y</button>
+              <button class="seg-btn" data-years="10">10Y</button>
+              <button class="seg-btn active" data-years="all">ALL</button>
+            </div>
           </div>
-          <div class="chart-wrap">
+          <div class="chart-container">
             <canvas id="launchesChart"></canvas>
           </div>
-          <div class="nav-metrics">
-            <div>
-              <span class="m-lbl">PEAK YEAR</span>
-              <span class="m-val" id="peakYear">--</span>
-            </div>
-            <div>
-              <span class="m-lbl">FILTER MODE</span>
-              <span class="m-val" id="activeFilterLabel">ALL</span>
-            </div>
-            <div>
-              <span class="m-lbl">LAST LAUNCH</span>
-              <span class="m-val" id="latestDate">--</span>
-            </div>
-          </div>
         </section>
+      </div>
 
-        <!-- Rocket & Recovery Telemetry (Matches Power System / Mission Map) -->
-        <section class="hud-panel system-panel">
-          <div class="panel-head">
-            <h2>VEHICLE DIAGNOSTICS</h2>
-            <span class="arrow-badge">↗</span>
+      <!-- RIGHT COLUMN: INTEGRATED MISSIONS LIST (Matches Integrated Applications card) -->
+      <aside class="right-column">
+        <section class="card list-card">
+          <div class="list-header">
+            <h2>Mission Log</h2>
+            <p class="card-sub">Tap any mission to inspect flight details</p>
           </div>
-          <div class="sys-grid">
-            <div class="sys-block">
-              <span class="m-lbl">BOOSTER STATUS</span>
-              <span class="sys-big emerald" id="activeStatusText">NOMINAL</span>
-              <div class="progress-track">
-                <div class="progress-fill" id="statusProgress" style="width: 92%"></div>
-              </div>
-            </div>
-            <div class="sys-meta">
-              <div>
-                <span class="m-lbl">LAUNCH DATE</span>
-                <span class="m-val" id="activeDate">--</span>
-              </div>
-              <div>
-                <span class="m-lbl">WEBCAST LINK</span>
-                <a id="webcastLink" href="#" target="_blank" class="hud-link">STREAM ↗</a>
-              </div>
-            </div>
+
+          <div class="mission-list" id="missionList">
+            <div class="loader-state">Loading SpaceX telemetry...</div>
           </div>
         </section>
       </aside>
     </main>
+  </div>
+
+  <!-- MOBILE-FRIENDLY MISSION DETAIL MODAL -->
+  <div class="modal-backdrop" id="missionModal" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div class="modal-title-wrap">
+          <img id="modalPatch" src="" alt="Patch" class="modal-patch" />
+          <div>
+            <span class="modal-flight" id="modalFlight">Flight #0</span>
+            <h3 id="modalTitle">Mission Name</h3>
+          </div>
+        </div>
+        <button class="modal-close" id="closeModal" aria-label="Close modal">✕</button>
+      </div>
+      <p class="modal-desc" id="modalDesc">Mission details...</p>
+      <div class="modal-meta">
+        <div>
+          <span class="meta-lbl">Launch Date</span>
+          <strong id="modalDate">--</strong>
+        </div>
+        <div>
+          <span class="meta-lbl">Outcome</span>
+          <strong id="modalStatus">--</strong>
+        </div>
+      </div>
+      <a id="modalWebcast" href="#" target="_blank" rel="noopener" class="btn-primary-full">
+        Watch Mission Webcast ↗
+      </a>
+    </div>
   </div>
 
   <script src="script.js"></script>
