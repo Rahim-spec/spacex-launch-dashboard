@@ -7,16 +7,40 @@ const sortFilter = document.getElementById('sortFilter');
 const cardsContainer = document.getElementById('cardsContainer');
 const statusMessage = document.getElementById('statusMessage');
 
-// 1. Live Data Retrieval from SpaceX API
+// 1. Live Data Retrieval (with automatic backup API)
 async function fetchData() {
   try {
+    // Primary: SpaceX v4 API
     const res = await fetch('https://api.spacexdata.com/v4/launches');
-    if (!res.ok) throw new Error('Failed to fetch SpaceX API data');
+    if (!res.ok) throw new Error('SpaceX primary API unreachable');
     allLaunches = await res.json();
     statusMessage.style.display = 'none';
     updateDashboard();
-  } catch (err) {
-    statusMessage.textContent = `Telemetry Error: ${err.message}`;
+  } catch (primaryErr) {
+    console.warn('Switching to backup SpaceX API...', primaryErr);
+    try {
+      // Backup: The Space Devs Live API (filtered for SpaceX)
+      const backupRes = await fetch(
+        'https://ll.thespacedevs.com/2.2.0/launch/?search=SpaceX&limit=50'
+      );
+      if (!backupRes.ok) throw new Error('Backup API also unreachable. Check internet connection.');
+      const backupData = await backupRes.json();
+
+      // Normalize backup data to match our dashboard structure
+      allLaunches = backupData.results.map((item, idx) => ({
+        name: item.name,
+        flight_number: idx + 1,
+        date_utc: item.net,
+        success: item.status?.id === 3 ? true : item.status?.id === 4 ? false : null,
+        details: item.mission?.description || 'Live orbital launch telemetry.',
+        links: { patch: { small: item.image } },
+      }));
+
+      statusMessage.style.display = 'none';
+      updateDashboard();
+    } catch (backupErr) {
+      statusMessage.textContent = `Telemetry Error: ${backupErr.message}`;
+    }
   }
 }
 
@@ -57,7 +81,7 @@ function updateDashboard() {
   document.getElementById('successRate').textContent = `${rate}%`;
 
   renderChart(filtered);
-  renderCards(filtered.slice(0, 24)); // Render top 24 cards for smooth performance
+  renderCards(filtered.slice(0, 24));
 }
 
 // 3. Visual Presentation: Launches per Year Bar Chart
@@ -65,7 +89,6 @@ function renderChart(launches) {
   const ctx = document.getElementById('launchesChart').getContext('2d');
   if (chartInstance) chartInstance.destroy();
 
-  // Group filtered launches by year
   const yearCounts = {};
   launches.forEach((launch) => {
     const year = new Date(launch.date_utc).getFullYear();
