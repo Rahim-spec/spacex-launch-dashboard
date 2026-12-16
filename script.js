@@ -1,59 +1,53 @@
 let allLaunches = [];
+let filteredLaunches = [];
 let currentStatus = 'All';
-let currentSort = 'date-desc';
-let selectedMissionId = null;
+let currentYearRange = 'all';
 let chartInstance = null;
 
 const searchInput = document.getElementById('searchInput');
-const manifestList = document.getElementById('manifestList');
-
-// Live UTC Mission Clock
-setInterval(() => {
-  const now = new Date();
-  document.getElementById('liveClock').textContent = now.toUTCString().slice(17, 25) + ' UTC';
-}, 1000);
+const sortSelect = document.getElementById('sortSelect');
+const missionList = document.getElementById('missionList');
 
 // 1. Live Data Retrieval (with automatic backup API)
 async function fetchData() {
-  const startTime = performance.now();
   try {
     const res = await fetch('https://api.spacexdata.com/v4/launches');
-    if (!res.ok) throw new Error('Primary SpaceX API offline');
+    if (!res.ok) throw new Error('Primary SpaceX API unreachable');
     allLaunches = await res.json();
-    const latency = Math.round(performance.now() - startTime);
-    document.getElementById('apiLatency').textContent = `${latency} ms`;
     updateDashboard();
   } catch (err) {
     try {
       const backupRes = await fetch(
         'https://ll.thespacedevs.com/2.2.0/launch/?search=SpaceX&limit=50'
       );
-      if (!backupRes.ok) throw new Error('Telemetry link failed');
+      if (!backupRes.ok) throw new Error('Unable to load launch data');
       const backupData = await backupRes.json();
+
       allLaunches = backupData.results.map((item, idx) => ({
         id: item.id || String(idx),
         name: item.name,
         flight_number: idx + 1,
         date_utc: item.net,
         success: item.status?.id === 3 ? true : item.status?.id === 4 ? false : null,
-        details: item.mission?.description || 'Orbital telemetry logged via Space Devs relay.',
-        links: { patch: { small: item.image }, webcast: item.vidURLs?.[0]?.url || '#' },
+        details: item.mission?.description || 'Orbital launch telemetry logged.',
+        links: {
+          patch: { small: item.image },
+          webcast: item.vidURLs?.[0]?.url || 'https://www.spacex.com/launches/',
+        },
       }));
-      const latency = Math.round(performance.now() - startTime);
-      document.getElementById('apiLatency').textContent = `${latency} ms`;
-      document.getElementById('downlinkStatus').textContent = 'RELAY ●';
       updateDashboard();
     } catch (backupErr) {
-      manifestList.innerHTML = `<div class="hud-loader">LINK ERROR: ${backupErr.message}</div>`;
+      missionList.innerHTML = `<div class="loader-state">Error: ${backupErr.message}</div>`;
     }
   }
 }
 
-// 2. Filter, Sort & Render HUD
+// 2. Filtering, Sorting & Updating UI
 function updateDashboard() {
   const query = searchInput.value.toLowerCase();
+  const sortBy = sortSelect.value;
 
-  let filtered = allLaunches.filter((launch) => {
+  filteredLaunches = allLaunches.filter((launch) => {
     const matchesSearch =
       launch.name.toLowerCase().includes(query) ||
       String(launch.flight_number).includes(query);
@@ -67,116 +61,27 @@ function updateDashboard() {
   });
 
   // Sort
-  filtered.sort((a, b) => {
-    if (currentSort === 'date-desc') return new Date(b.date_utc) - new Date(a.date_utc);
-    if (currentSort === 'date-asc') return new Date(a.date_utc) - new Date(b.date_utc);
-    if (currentSort === 'name-asc') return a.name.localeCompare(b.name);
-    return b.flight_number - a.flight_number;
+  filteredLaunches.sort((a, b) => {
+    if (sortBy === 'date-desc') return new Date(b.date_utc) - new Date(a.date_utc);
+    if (sortBy === 'date-asc') return new Date(a.date_utc) - new Date(b.date_utc);
+    return a.name.localeCompare(b.name);
   });
 
-  // Update Left Telemetry KPIs
-  const total = filtered.length;
-  const successes = filtered.filter((l) => l.success === true).length;
-  const completed = filtered.filter((l) => l.success !== null).length;
+  // Update KPI Cards
+  const total = filteredLaunches.length;
+  const successes = filteredLaunches.filter((l) => l.success === true).length;
+  const completed = filteredLaunches.filter((l) => l.success !== null).length;
   const rate = completed > 0 ? ((successes / completed) * 100).toFixed(1) : '0.0';
 
-  document.getElementById('manifestCount').textContent = `${total} LOGS`;
-  document.getElementById('totalMissions').textContent = total;
-  document.getElementById('successCount').textContent = successes;
+  document.getElementById('totalMissions').textContent = total.toLocaleString();
   document.getElementById('successRate').textContent = `${rate}%`;
-  document.getElementById('activeFilterLabel').textContent = currentStatus.toUpperCase();
+  document.getElementById('successCountText').textContent = `↗ ${successes} nominal`;
 
-  renderManifest(filtered.slice(0, 40));
-  renderChart(filtered);
-
-  // Set default active mission in center reticle
-  if (filtered.length > 0) {
-    const active = filtered.find((m) => m.id === selectedMissionId) || filtered[0];
-    selectMission(active);
-  }
+  renderChart(filteredLaunches);
+  renderMissionList(filteredLaunches.slice(0, 35));
 }
 
-// Render Left Manifest Rows
-function renderManifest(launches) {
-  if (!launches.length) {
-    manifestList.innerHTML = `<div class="hud-loader">NO MATCHING TELEMETRY</div>`;
-    return;
-  }
-
-  manifestList.innerHTML = launches
-    .map((m) => {
-      const statusClass = m.success === true ? 'ok' : m.success === false ? 'fail' : 'tbd';
-      const statusLabel = m.success === true ? 'Nominal' : m.success === false ? 'Anomaly' : 'Sched';
-      const isSelected = m.id === selectedMissionId ? 'selected' : '';
-
-      return `
-        <div class="manifest-item ${isSelected}" data-id="${m.id}">
-          <div class="m-item-left">
-            <span class="m-code">#${m.flight_number} ${m.name}</span>
-          </div>
-          <span class="m-status-tag ${statusClass}">${statusLabel}</span>
-        </div>
-      `;
-    })
-    .join('');
-
-  // Attach click handlers to inspect any mission in the center HUD
-  document.querySelectorAll('.manifest-item').forEach((el) => {
-    el.addEventListener('click', () => {
-      const mission = allLaunches.find((item) => String(item.id) === el.dataset.id);
-      if (mission) selectMission(mission);
-    });
-  });
-}
-
-// Update Center Target Reticle & Right Diagnostics
-function selectMission(m) {
-  selectedMissionId = m.id;
-
-  document.querySelectorAll('.manifest-item').forEach((el) => {
-    el.classList.toggle('selected', el.dataset.id === String(m.id));
-  });
-
-  document.getElementById('activeFlightTag').textContent = `FLIGHT #${m.flight_number}`;
-  document.getElementById('activeTitle').textContent = m.name.toUpperCase();
-  document.getElementById('activeBrief').textContent =
-    m.details || 'Classified or unavailable mission payload summary in telemetry archive.';
-  document.getElementById('activePatch').src =
-    m.links?.patch?.small || 'https://images2.imgbox.com/3c/0e/T8iJcSN3_o.png';
-
-  const formattedDate = new Date(m.date_utc).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-  document.getElementById('activeDate').textContent = formattedDate;
-  document.getElementById('latestDate').textContent = formattedDate;
-
-  const statusEl = document.getElementById('activeStatusText');
-  const progressEl = document.getElementById('statusProgress');
-
-  if (m.success === true) {
-    statusEl.textContent = 'NOMINAL';
-    statusEl.style.color = '#22c55e';
-    progressEl.style.width = '100%';
-    progressEl.style.background = '#22c55e';
-  } else if (m.success === false) {
-    statusEl.textContent = 'ANOMALY';
-    statusEl.style.color = '#ef4444';
-    progressEl.style.width = '34%';
-    progressEl.style.background = '#ef4444';
-  } else {
-    statusEl.textContent = 'STANDBY';
-    statusEl.style.color = '#f97316';
-    progressEl.style.width = '68%';
-    progressEl.style.background = '#f97316';
-  }
-
-  const webcast = document.getElementById('webcastLink');
-  webcast.href = m.links?.webcast || 'https://www.spacex.com/launches/';
-}
-
-// 3. Tactical Orange Area/Line Chart (Matches Navigation Panel in Reference)
+// 3. Clean Blue Line Chart (Matches Dribbble Reference)
 function renderChart(launches) {
   const ctx = document.getElementById('launchesChart').getContext('2d');
   if (chartInstance) chartInstance.destroy();
@@ -187,21 +92,15 @@ function renderChart(launches) {
     yearCounts[yr] = (yearCounts[yr] || 0) + 1;
   });
 
-  const years = Object.keys(yearCounts).sort();
-  const values = years.map((y) => yearCounts[y]);
-
-  // Calculate peak year metric
-  if (years.length > 0) {
-    const maxVal = Math.max(...values);
-    const peakYr = years[values.indexOf(maxVal)];
-    document.getElementById('peakYear').textContent = `${peakYr} (${maxVal})`;
-  } else {
-    document.getElementById('peakYear').textContent = '--';
+  let years = Object.keys(yearCounts).sort();
+  if (currentYearRange !== 'all') {
+    years = years.slice(-Number(currentYearRange));
   }
+  const counts = years.map((y) => yearCounts[y]);
 
-  const gradient = ctx.createLinearGradient(0, 0, 0, 200);
-  gradient.addColorStop(0, 'rgba(249, 115, 22, 0.45)');
-  gradient.addColorStop(1, 'rgba(249, 115, 22, 0.0)');
+  const gradient = ctx.createLinearGradient(0, 0, 0, 260);
+  gradient.addColorStop(0, 'rgba(37, 99, 235, 0.14)');
+  gradient.addColorStop(1, 'rgba(37, 99, 235, 0.0)');
 
   chartInstance = new Chart(ctx, {
     type: 'line',
@@ -209,54 +108,188 @@ function renderChart(launches) {
       labels: years,
       datasets: [
         {
-          label: 'Launches',
-          data: values,
-          borderColor: '#f97316',
+          label: 'Missions',
+          data: counts,
+          borderColor: '#2563eb',
           backgroundColor: gradient,
           borderWidth: 2,
           fill: true,
-          tension: 0.35,
-          pointRadius: 3,
-          pointBackgroundColor: '#f97316',
+          tension: 0.25,
+          pointRadius: 4,
+          pointBackgroundColor: '#ffffff',
+          pointBorderColor: '#2563eb',
+          pointBorderWidth: 2,
+          pointHoverRadius: 6,
         },
       ],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: '#0f172a',
+          padding: 10,
+          cornerRadius: 8,
+        },
+      },
       scales: {
         x: {
-          ticks: { color: '#7c8794', font: { family: 'JetBrains Mono', size: 10 } },
           grid: { display: false },
+          ticks: { color: '#64748b', font: { size: 11 } },
         },
         y: {
-          ticks: { color: '#7c8794', font: { family: 'JetBrains Mono', size: 10 } },
-          grid: { color: 'rgba(255,255,255,0.05)' },
+          beginAtZero: true,
+          border: { display: false },
+          grid: { color: '#f1f5f9' },
+          ticks: { color: '#64748b', font: { size: 11 }, precision: 0 },
         },
       },
     },
   });
 }
 
+// 4. Render Clean Mission Rows (Right Panel)
+function renderMissionList(launches) {
+  if (!launches.length) {
+    missionList.innerHTML = `<div class="loader-state">No missions match your filter.</div>`;
+    return;
+  }
+
+  missionList.innerHTML = launches
+    .map((m) => {
+      const date = new Date(m.date_utc).toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+      const patch =
+        m.links?.patch?.small || 'https://images2.imgbox.com/3c/0e/T8iJcSN3_o.png';
+
+      let statusClass = 'tbd';
+      let statusText = '↗ Upcoming';
+      if (m.success === true) {
+        statusClass = 'ok';
+        statusText = '↗ Success';
+      } else if (m.success === false) {
+        statusClass = 'fail';
+        statusText = '↘ Failed';
+      }
+
+      return `
+        <div class="mission-row" data-id="${m.id}">
+          <div class="row-left">
+            <img src="${patch}" alt="${m.name}" class="patch-thumb" loading="lazy" />
+            <div class="row-info">
+              <div class="row-title">${m.name}</div>
+              <div class="row-sub">${date}</div>
+            </div>
+          </div>
+          <div class="row-right">
+            <div class="row-flight">#${m.flight_number}</div>
+            <div class="row-status ${statusClass}">${statusText}</div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  document.querySelectorAll('.mission-row').forEach((row) => {
+    row.addEventListener('click', () => {
+      const mission = allLaunches.find((item) => String(item.id) === row.dataset.id);
+      if (mission) openMissionModal(mission);
+    });
+  });
+}
+
+// 5. Mission Detail Modal
+const modal = document.getElementById('missionModal');
+function openMissionModal(m) {
+  document.getElementById('modalFlight').textContent = `Flight #${m.flight_number}`;
+  document.getElementById('modalTitle').textContent = m.name;
+  document.getElementById('modalDesc').textContent =
+    m.details || 'No mission description provided in SpaceX telemetry.';
+  document.getElementById('modalPatch').src =
+    m.links?.patch?.small || 'https://images2.imgbox.com/3c/0e/T8iJcSN3_o.png';
+  document.getElementById('modalDate').textContent = new Date(m.date_utc).toLocaleDateString(
+    'en-US',
+    { year: 'numeric', month: 'long', day: 'numeric' }
+  );
+  document.getElementById('modalStatus').textContent =
+    m.success === true ? 'Successful' : m.success === false ? 'Failed' : 'Upcoming';
+  document.getElementById('modalWebcast').href =
+    m.links?.webcast || 'https://www.spacex.com/launches/';
+
+  modal.classList.add('open');
+}
+
+document.getElementById('closeModal').addEventListener('click', () => {
+  modal.classList.remove('open');
+});
+modal.addEventListener('click', (e) => {
+  if (e.target === modal) modal.classList.remove('open');
+});
+
+// 6. Export Functionality (CSV & JSON)
+const exportBtn = document.getElementById('exportBtn');
+const exportMenu = document.getElementById('exportMenu');
+
+exportBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  exportMenu.classList.toggle('open');
+});
+document.addEventListener('click', () => exportMenu.classList.remove('open'));
+
+document.getElementById('exportCsv').addEventListener('click', () => {
+  const rows = [
+    ['Flight Number', 'Mission Name', 'Date UTC', 'Status'],
+    ...filteredLaunches.map((m) => [
+      m.flight_number,
+      `"${m.name.replace(/"/g, '""')}"`,
+      m.date_utc,
+      m.success === true ? 'Success' : m.success === false ? 'Failed' : 'Upcoming',
+    ]),
+  ];
+  const blob = new Blob([rows.map((r) => r.join(',')).join('\n')], { type: 'text/csv' });
+  downloadFile(blob, 'spacex-launches.csv');
+});
+
+document.getElementById('exportJson').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(filteredLaunches, null, 2)], {
+    type: 'application/json',
+  });
+  downloadFile(blob, 'spacex-launches.json');
+});
+
+function downloadFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 // Event Listeners
 searchInput.addEventListener('input', updateDashboard);
+sortSelect.addEventListener('change', updateDashboard);
 
-document.querySelectorAll('.tab-btn').forEach((btn) => {
+document.querySelectorAll('#statusFilterGroup .pill').forEach((btn) => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('#statusFilterGroup .pill').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     currentStatus = btn.dataset.status;
     updateDashboard();
   });
 });
 
-document.querySelectorAll('.wp-node').forEach((node) => {
-  node.addEventListener('click', () => {
-    document.querySelectorAll('.wp-node').forEach((n) => n.classList.remove('active'));
-    node.classList.add('active');
-    currentSort = node.dataset.sort;
-    updateDashboard();
+document.querySelectorAll('#rangeFilter .seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#rangeFilter .seg-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentYearRange = btn.dataset.years;
+    renderChart(filteredLaunches);
   });
 });
 
